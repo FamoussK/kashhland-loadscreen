@@ -266,16 +266,15 @@
     const btn = e.target.closest('.mp-btn');
     if (btn) { const a = btn.dataset.act; if (a === 'prev') musicPrev(); else if (a === 'next') musicNext(); else musicToggle(); return; }
     const track = e.target.closest('.mp-track');
-    if (track && M.player && M.dur) {
+    if (track && M.dur) {
       const r = track.getBoundingClientRect();
-      M.player.seekTo(clamp((e.clientX - r.left) / r.width, 0, 1) * M.dur, true);
+      musicSeek(clamp((e.clientX - r.left) / r.width, 0, 1) * M.dur);
     }
   });
   stage.addEventListener('input', (e) => {
     if (!e.target.classList.contains('mp-vol')) return;
-    M.vol = +e.target.value;
+    musicSetVol(+e.target.value);
     try { localStorage.setItem('kashhland_ls_vol', M.vol); } catch (_) { }
-    if (M.player && M.ready) { M.player.unMute(); M.player.setVolume(M.vol); }
   });
 
   /* ============================ rules ============================ */
@@ -362,7 +361,7 @@
   (function () {
     const s = document.createElement('script');
     s.src = 'https://www.youtube.com/iframe_api';
-    s.onerror = () => { bgFail(); musicFail('Could not reach YouTube'); };
+    s.onerror = () => { bgFail(); if (M.active === 'yt') musicFail('Could not reach YouTube'); };
     document.head.appendChild(s);
   })();
 
@@ -461,7 +460,8 @@
             }
             if (e.data === YT.PlayerState.ENDED) bgNext();
           },
-          onError: () => {
+          onError: (e) => {
+            console.log('[loadscreen] background video error ' + (e && e.data) + ' on ' + (bgState.list[bgState.idx] || {}).id);
             bgState.errors++;
             if (bgState.errors >= bgState.list.length) return bgFail();
             bgState.ready = true; bgNext(); // skip videos that can't be embedded
@@ -471,85 +471,206 @@
     });
   }
 
-  /* ---- music ---- */
-  const M = { list: [], idx: 0, player: null, ready: false, playing: false, title: '', artist: '', cur: 0, dur: 0, vol: 35, errors: 0, mutedFallback: false, status: '' };
+  /* ---- music (YouTube + SoundCloud) ---- */
+  const M = { list: [], idx: 0, playing: false, title: '', artist: '', art: '', cur: 0, dur: 0, vol: 35, errors: 0, status: '',
+    needClick: false, mutedFallback: false, active: null, token: 0,
+    yt: null, ytReady: false, sc: null, scReady: false, scBound: false };
   M.vol = +(C.music.volume != null ? C.music.volume : 35);
   try { const v = localStorage.getItem('kashhland_ls_vol'); if (v !== null && !EDIT) M.vol = +v; } catch (e) { }
 
+  const isSC = (u) => /(^|\/\/|\.)soundcloud\.com\//i.test(String(u || ''));
   function playlist() {
     const list = (C.music.playlist || [])
-      .map((it) => (typeof it === 'string' ? { url: it } : it || {}))
-      .map((it) => Object.assign({}, it, { id: ytId(it.url || it.id) }))
-      .filter((it) => it.id);
+      .map((it) => (typeof it === 'string' ? { url: it } : Object.assign({}, it || {})))
+      .map((it) => {
+        const u = String(it.url || it.id || '').trim();
+        if (isSC(u)) return Object.assign(it, { type: 'sc', src: u.split('?')[0].split('#')[0] });
+        return Object.assign(it, { type: 'yt', src: ytId(u) });
+      })
+      .filter((it) => it.src);
     if (C.music.shuffle) for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
     return list;
   }
   function musicFail(msg) { M.status = msg; M.playing = false; musicUI(); }
+  function hint(show) { $('#unmute-hint').classList.toggle('hidden', !show); }
 
-  function startMusic() {
-    const host = $('#yt-music-host');
-    if (M.player && M.player.destroy) { try { M.player.destroy(); } catch (e) { } }
-    M.player = null; M.ready = false; M.playing = false; M.errors = 0; host.innerHTML = '';
-    M.list = playlist(); M.idx = 0; M.title = ''; M.artist = ''; M.cur = 0; M.dur = 0;
-    if (!C.music.enabled || C.background.useVideoAudio) return musicFail(C.background.useVideoAudio ? 'Playing video audio' : 'Music off');
-    if (!M.list.length) return musicFail(EDIT ? 'Add YouTube links in the Music section' : 'No songs added');
-    M.status = '';
-    const f = makeIframe(host, M.list[0].id, { autoplay: 1, controls: 0 });
+  // ---------- SoundCloud widget ----------
+  let scApi = null;
+  function loadScApi() {
+    if (scApi) return scApi;
+    scApi = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://w.soundcloud.com/player/api.js';
+      s.onload = () => res(); s.onerror = () => rej(new Error('sc'));
+      document.head.appendChild(s);
+    });
+    return scApi;
+  }
+  function scEmbedUrl(url) {
+    return 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
+      '&auto_play=true&visual=false&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&buying=false&sharing=false&download=false';
+  }
+  function readScSound() {
+    if (!M.sc) return;
+    M.sc.getCurrentSound((snd) => {
+      if (!snd || M.active !== 'sc') return;
+      const s = M.list[M.idx] || {};
+      M.title = s.title || snd.title || 'Unknown song';
+      M.artist = s.artist || (snd.user && snd.user.username) || '';
+      if (snd.policy === 'SNIP') M.artist = (M.artist ? M.artist + ' · ' : '') + '30 sec preview only';
+      const art = snd.artwork_url || (snd.user && snd.user.avatar_url) || '';
+      M.art = art ? art.replace('-large', '-t300x300') : '';
+      M.dur = (snd.duration || 0) / 1000;
+      musicUI();
+    });
+  }
+  function playSC(track) {
+    const host = $('#scm');
+    if (M.sc && M.scReady) {
+      M.sc._loaded = track.src;
+      M.sc.load(track.src, { auto_play: true, visual: false, hide_related: true, show_comments: false, show_reposts: false, show_teaser: false });
+      return;
+    }
+    if (host.querySelector('iframe')) return; // first widget still starting; READY will pick up the current track
+    const f = document.createElement('iframe');
+    f.setAttribute('allow', 'autoplay; encrypted-media');
+    f.setAttribute('frameborder', '0');
+    f.src = scEmbedUrl(track.src);
+    f.dataset.src = track.src;
+    host.appendChild(f);
+    loadScApi().then(() => {
+      M.sc = window.SC.Widget(f);
+      const E = window.SC.Widget.Events;
+      M.sc.bind(E.READY, () => {
+        M.scReady = true;
+        if (M.active !== 'sc') { M.sc.pause(); return; }
+        const cur = M.list[M.idx];
+        if (cur && cur.type === 'sc' && f.dataset.src !== cur.src && M.sc._loaded !== cur.src) {
+          M.sc._loaded = cur.src; return M.sc.load(cur.src, { auto_play: true, visual: false });
+        }
+        M.sc._loaded = cur && cur.src;
+        M.sc.setVolume(M.vol); M.sc.play(); readScSound();
+      });
+      M.sc.bind(E.PLAY, () => {
+        if (M.active !== 'sc') { M.sc.pause(); return; }
+        M.playing = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
+        M.sc.setVolume(M.vol); readScSound(); musicUI();
+      });
+      M.sc.bind(E.PAUSE, () => { if (M.active === 'sc') { M.playing = false; musicUI(); } });
+      M.sc.bind(E.FINISH, () => { if (M.active === 'sc') musicNext(); });
+      M.sc.bind(E.PLAY_PROGRESS, (e) => { if (M.active === 'sc' && e) { M.cur = (e.currentPosition || 0) / 1000; } });
+      M.sc.bind(E.ERROR, () => { if (M.active === 'sc') musicError('sc'); });
+    }).catch(() => { if (M.active === 'sc') musicError('sc-api'); });
+  }
+
+  // ---------- YouTube ----------
+  function playYT(track) {
+    if (M.yt && M.ytReady) {
+      M.yt.loadVideoById(track.src);
+      if (!M.mutedFallback) { M.yt.unMute(); M.yt.setVolume(M.vol); }
+      return;
+    }
+    if ($('#ytm').querySelector('iframe')) return; // still starting
+    const f = makeIframe($('#ytm'), track.src, { autoplay: 1, controls: 0 });
     withYT(() => {
-      M.player = new YT.Player(f, {
+      M.yt = new YT.Player(f, {
         events: {
           onReady: (e) => {
-            M.ready = true;
+            M.ytReady = true;
+            if (M.active !== 'yt') { e.target.pauseVideo(); return; }
+            const cur = M.list[M.idx];
+            if (cur && cur.src !== track.src) e.target.loadVideoById(cur.src);
             e.target.unMute(); e.target.setVolume(M.vol); e.target.playVideo();
-            // If the browser blocks sound autoplay, start muted and unmute on first click.
-            setTimeout(() => {
-              if (!M.player || !M.ready) return;
-              const st = M.player.getPlayerState();
-              if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-                M.mutedFallback = true; M.player.mute(); M.player.playVideo();
-                $('#unmute-hint').classList.remove('hidden');
-              }
-            }, 2500);
           },
           onStateChange: (e) => {
+            if (M.active !== 'yt') { if (e.data === YT.PlayerState.PLAYING) e.target.pauseVideo(); return; }
             M.playing = e.data === YT.PlayerState.PLAYING;
-            if (M.playing) { M.errors = 0; M.status = ''; readSongInfo(); }
+            if (M.playing) {
+              M.errors = 0; M.status = '';
+              const s = M.list[M.idx] || {};
+              let d = {}; try { d = e.target.getVideoData() || {}; } catch (_) { }
+              M.title = s.title || d.title || 'Unknown song';
+              M.artist = s.artist || (d.author || '').replace(/\s*-\s*Topic$/, '').replace(/VEVO$/i, '');
+              if (!M.mutedFallback) { M.needClick = false; hint(false); }
+            }
             if (e.data === YT.PlayerState.ENDED) musicNext();
             musicUI();
           },
-          onError: () => {
-            M.errors++;
-            if (M.errors >= M.list.length) return musicFail('Songs can’t be embedded');
-            setTimeout(musicNext, 800);
-          }
+          onError: (e) => { if (M.active === 'yt') musicError('yt', e && e.data); }
         }
       });
     });
   }
-  function readSongInfo() {
-    const s = M.list[M.idx] || {};
-    let d = {}; try { d = M.player.getVideoData() || {}; } catch (e) { }
-    M.title = s.title || d.title || 'Unknown song';
-    M.artist = s.artist || (d.author || '').replace(/\s*-\s*Topic$/, '').replace(/VEVO$/i, '');
+
+  // ---------- shared controls ----------
+  function musicError(kind, code) {
+    M.errors++;
+    console.log('[loadscreen] music error ' + kind + ' ' + (code || '') + ' on ' + ((M.list[M.idx] || {}).src));
+    if (M.errors >= M.list.length) {
+      let why = 'Songs can’t play here';
+      if (kind === 'sc' || kind === 'sc-api') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud track unavailable';
+      else if (code === 101 || code === 150) why = 'Video owner blocked embedding (error ' + code + ')';
+      else if (code === 100) why = 'Video not found / private (error 100)';
+      else if (code === 2) why = 'Bad YouTube link (error 2)';
+      else if (code) why = 'YouTube blocked this page (error ' + code + ')';
+      return musicFail(why);
+    }
+    setTimeout(musicNext, 800);
+  }
+  function pauseOthers(type) {
+    try { if (type !== 'yt' && M.yt && M.ytReady) M.yt.pauseVideo(); } catch (e) { }
+    try { if (type !== 'sc' && M.sc && M.scReady) M.sc.pause(); } catch (e) { }
   }
   function musicLoad(i) {
-    if (!M.list.length || !M.player || !M.ready) return;
+    if (!M.list.length) return;
     M.idx = (i + M.list.length) % M.list.length;
-    M.title = M.list[M.idx].title || ''; M.artist = M.list[M.idx].artist || ''; M.cur = 0; M.dur = 0;
-    M.player.loadVideoById(M.list[M.idx].id);
+    const t = M.list[M.idx];
+    const token = ++M.token;
+    M.active = t.type; M.playing = false;
+    M.title = t.title || ''; M.artist = t.artist || ''; M.art = ''; M.cur = 0; M.dur = 0;
+    pauseOthers(t.type);
+    if (t.type === 'sc') playSC(t); else playYT(t);
     musicUI();
+    // if the browser blocks sound until a click, show the hint
+    setTimeout(() => {
+      if (token !== M.token || M.playing || M.status) return;
+      M.needClick = true; hint(true);
+      if (t.type === 'yt' && M.yt && M.ytReady) { M.mutedFallback = true; M.yt.mute(); M.yt.playVideo(); }
+    }, 3000);
+  }
+  function startMusic() {
+    try { if (M.yt && M.yt.destroy) M.yt.destroy(); } catch (e) { }
+    const host = $('#yt-music-host');
+    host.innerHTML = '<div id="ytm"></div><div id="scm"></div>';
+    Object.assign(M, { yt: null, ytReady: false, sc: null, scReady: false, playing: false, errors: 0, status: '', needClick: false,
+      mutedFallback: false, active: null, idx: 0, title: '', artist: '', art: '', cur: 0, dur: 0 });
+    M.token++; hint(false);
+    M.list = playlist();
+    if (!C.music.enabled || C.background.useVideoAudio) return musicFail(C.background.useVideoAudio ? 'Playing video audio' : 'Music off');
+    if (!M.list.length) return musicFail(EDIT ? 'Add YouTube or SoundCloud links in the Music section' : 'No songs added');
+    musicLoad(0);
   }
   const musicNext = () => musicLoad(M.idx + 1);
-  const musicPrev = () => (M.cur > 4 && M.player ? M.player.seekTo(0, true) : musicLoad(M.idx - 1));
-  function musicToggle() {
-    if (!M.player || !M.ready) return;
-    if (M.mutedFallback) return unmuteNow();
-    M.playing ? M.player.pauseVideo() : M.player.playVideo();
+  function musicSeek(sec) {
+    if (M.active === 'yt' && M.yt && M.ytReady) M.yt.seekTo(sec, true);
+    if (M.active === 'sc' && M.sc && M.scReady) M.sc.seekTo(sec * 1000);
+  }
+  const musicPrev = () => (M.cur > 4 ? musicSeek(0) : musicLoad(M.idx - 1));
+  function musicSetVol(v) {
+    M.vol = v;
+    if (M.yt && M.ytReady && !M.mutedFallback) { M.yt.unMute(); M.yt.setVolume(v); }
+    if (M.sc && M.scReady) M.sc.setVolume(v);
   }
   function unmuteNow() {
-    if (!M.mutedFallback || !M.player) return;
-    M.mutedFallback = false; M.player.unMute(); M.player.setVolume(M.vol); M.player.playVideo();
-    $('#unmute-hint').classList.add('hidden');
+    if (!M.needClick) return;
+    M.needClick = false; hint(false);
+    if (M.active === 'yt' && M.yt && M.ytReady) { M.mutedFallback = false; M.yt.unMute(); M.yt.setVolume(M.vol); M.yt.playVideo(); }
+    if (M.active === 'sc' && M.sc && M.scReady) { M.sc.setVolume(M.vol); M.sc.play(); }
+  }
+  function musicToggle() {
+    if (M.needClick) return unmuteNow();
+    if (M.active === 'yt' && M.yt && M.ytReady) M.playing ? M.yt.pauseVideo() : M.yt.playVideo();
+    if (M.active === 'sc' && M.sc && M.scReady) M.playing ? M.sc.pause() : M.sc.play();
   }
   document.addEventListener('pointerdown', () => { if (!EDIT) unmuteNow(); }, true);
 
@@ -557,21 +678,23 @@
     const card = $('.music', stage); if (!card) return;
     const s = M.list[M.idx];
     const thumb = $('.mp-thumb', card);
-    const img = s ? `url("https://i.ytimg.com/vi/${s.id}/mqdefault.jpg")` : '';
+    const src = !s ? '' : s.type === 'yt' ? `https://i.ytimg.com/vi/${s.src}/mqdefault.jpg` : M.art;
+    const img = src ? `url("${src}")` : '';
     if (thumb.dataset.img !== img) { thumb.dataset.img = img; thumb.style.backgroundImage = img; thumb.classList.toggle('has-img', !!img); }
     $('.mp-title', card).textContent = M.status || M.title || (s ? 'Loading…' : 'No music');
     $('.mp-artist', card).textContent = M.status ? '' : (M.artist || ' ');
-    $('.mp-btn.play', card).innerHTML = M.playing && !M.mutedFallback ? ICON.pause : ICON.play;
+    $('.mp-btn.play', card).innerHTML = M.playing && !M.needClick ? ICON.pause : ICON.play;
     $('.mp-cur', card).textContent = fmt(M.cur);
     $('.mp-dur', card).textContent = fmt(M.dur);
-    $('.mp-fill', card).style.width = (M.dur ? (M.cur / M.dur) * 100 : 0) + '%';
+    $('.mp-fill', card).style.width = (M.dur ? clamp(M.cur / M.dur, 0, 1) * 100 : 0) + '%';
     const vol = $('.mp-vol', card); if (document.activeElement !== vol) vol.value = M.vol;
   }
   setInterval(() => {
-    if (M.player && M.ready && M.player.getCurrentTime) {
-      try { M.cur = M.player.getCurrentTime() || 0; M.dur = M.player.getDuration() || 0; } catch (e) { }
-      musicUI();
+    if (M.active === 'yt' && M.yt && M.ytReady && M.yt.getCurrentTime) {
+      try { M.cur = M.yt.getCurrentTime() || 0; M.dur = M.yt.getDuration() || 0; } catch (e) { }
     }
+    if (M.active === 'sc' && M.sc && M.scReady && !M.dur) M.sc.getDuration((d) => { M.dur = (d || 0) / 1000; });
+    musicUI();
   }, 500);
 
   /* ============================ particles ============================ */
@@ -744,9 +867,9 @@
         chk('Particles', 'particles.enabled') + sel('Particle type', 'particles.type', [['sparkle', 'Sparkles'], ['snow', 'Snow']]) +
         col('Particle color', 'particles.color') + num('Particle amount', 'particles.count', 10, 250, 5)) +
 
-      sec('music', 'Music (YouTube)',
-        `<div class="hint">One YouTube link per line. Players can skip, pause and change volume.</div>` +
-        `<div class="row full"><textarea data-path="music.playlist" data-lines placeholder="https://www.youtube.com/watch?v=...">${esc(songs)}</textarea></div>` +
+      sec('music', 'Music (SoundCloud / YouTube)',
+        `<div class="hint">One link per line — SoundCloud (no ads) or YouTube, you can mix them. Use the full soundcloud.com/artist/song link. Players can skip, pause and change volume.</div>` +
+        `<div class="row full"><textarea data-path="music.playlist" data-lines placeholder="https://soundcloud.com/artist/song">${esc(songs)}</textarea></div>` +
         chk('Music on', 'music.enabled') + chk('Shuffle', 'music.shuffle') + num('Start volume', 'music.volume', 0, 100, 1)) +
 
       sec('loading', 'Loading Bar & Text',
@@ -784,7 +907,7 @@
     if (path === 'music.playlist') {
       // keep custom titles for links that are still in the list
       const old = (C.music.playlist || []).filter((x) => typeof x === 'object');
-      v = v.map((u) => old.find((o) => ytId(o.url || o.id) === ytId(u)) || u);
+      v = v.map((u) => old.find((o) => String(o.url || o.id).trim() === u) || u);
     }
     setPath(C, path, v);
     if (t.type === 'range') { const sp = t.parentNode.querySelector('span'); if (sp) sp.textContent = v; }
