@@ -59,14 +59,13 @@ window.CONFIG = {
   /* ---------- FLOATING PARTICLES ---------- */
   "particles": { "enabled": true, "type": "sparkle", "color": "#ffffff", "count": 70 },
 
-  /* ---------- MUSIC (YouTube) ---------- */
+  /* ---------- MUSIC (SoundCloud or YouTube links) ---------- */
   "music": {
     "enabled": true,
     "volume": 35,
     "shuffle": false,
     "playlist": [
-      "https://www.youtube.com/watch?v=hK4BWtIBoW4",
-      "https://www.youtube.com/watch?v=HqVOAQrQUfs"
+      "https://soundcloud.com/nba-youngboy/lonely-child"
     ]
   },
 
