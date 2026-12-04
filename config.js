@@ -65,7 +65,12 @@ window.CONFIG = {
     "volume": 35,
     "shuffle": false,
     "playlist": [
-      "https://soundcloud.com/nba-youngboy/lonely-child"
+      "https://soundcloud.com/nba-youngboy/lonely-child",
+      "https://soundcloud.com/octobersveryown/solar-eclipse",
+      "https://soundcloud.com/nba-youngboy/shot-callin",
+      "https://soundcloud.com/temsbaby/what-you-need",
+      "https://soundcloud.com/roseroyceofficial/rose-royce-love-dont-live-here",
+      "https://soundcloud.com/tink_g/mindblown"
     ]
   },
 
