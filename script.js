@@ -118,11 +118,13 @@
     const parts = t.parts || [];
     let html;
     if (t.fillOnLoad) {
-      // outline underneath, filled copy on top that is revealed by the loading progress
-      const faint = glowOn ? `drop-shadow(0 0 ${t.glow.strength / 3}px ${t.glow.color})` : 'none';
+      // crisp filled copy underneath (revealed with a soft edge), sharp outline always on top
+      const g = glowOn ? Math.max(2, t.glow.strength / 3) : 0;
+      const fillGlow = glowOn ? `drop-shadow(0 0 ${g}px ${t.glow.color})` : 'none';
+      const lineGlow = glowOn ? `drop-shadow(0 0 ${Math.max(2, g / 2)}px ${t.glow.color})` : 'none';
       html = `<div class="title-text title-fillmode" style="${font}">` +
-        `<div class="title-outline" style="filter:${faint}">${parts.map((p) => span(p, 'outline')).join('')}</div>` +
-        `<div class="title-fill" data-dir="${esc(t.fillDirection || 'left')}" style="filter:${glow}">${parts.map((p) => span(p, 'fill')).join('')}</div>` +
+        `<div class="title-fill" data-dir="${esc(t.fillDirection || 'left')}" style="filter:${fillGlow}">${parts.map((p) => `<span style="color:${p.color}">${esc(p.text)}</span>`).join('')}</div>` +
+        `<div class="title-outline" style="filter:${lineGlow}">${parts.map((p) => span(p, 'outline')).join('')}</div>` +
         `</div>`;
     } else {
       html = `<div class="title-text" style="${font}filter:${glow}">${parts.map((p) => span(p, p.style === 'outline' ? 'outline' : 'fill')).join('')}</div>`;
@@ -132,10 +134,13 @@
     return wrap;
   }
 
-  function titleClip(pct) {
-    const p = clamp(100 - pct, 0, 100) + '%';
-    return { left: `inset(-20% ${p} -20% -5%)`, right: `inset(-20% -5% -20% ${p})`, up: `inset(${p} -5% -20% -5%)`, down: `inset(-20% -5% ${p} -5%)` };
+  function titleMask(pct, dir) {
+    const edge = 4; // width of the soft edge in %
+    const p = -edge + (pct / 100) * (100 + edge * 2);
+    const to = { left: 'to right', right: 'to left', up: 'to top', down: 'to bottom' }[dir] || 'to right';
+    return `linear-gradient(${to}, #000 ${p - edge}%, transparent ${p + edge}%)`;
   }
+
 
   function buildLogo() {
     const d = document.createElement('div');
@@ -332,7 +337,7 @@
       if (lg.textContent !== P.log) lg.textContent = P.log || ' ';
     }
     const tf = $('.title-fill', stage);
-    if (tf) { const v = titleClip(P.shown)[tf.dataset.dir] || titleClip(P.shown).left; tf.style.clipPath = v; tf.style.webkitClipPath = v; }
+    if (tf) { const v = titleMask(P.shown, tf.dataset.dir); tf.style.webkitMaskImage = v; tf.style.maskImage = v; }
     const bar = $('.bar', stage);
     if (bar) { $('.bar-fill', bar).style.width = w; $('.bar-pct', bar).textContent = pct + '%'; }
   }
@@ -473,7 +478,7 @@
 
   /* ---- music (YouTube + SoundCloud) ---- */
   const M = { list: [], idx: 0, playing: false, title: '', artist: '', art: '', cur: 0, dur: 0, vol: 35, errors: 0, status: '',
-    needClick: false, mutedFallback: false, active: null, token: 0,
+    needClick: false, mutedFallback: false, active: null, token: 0, everPlayed: false,
     yt: null, ytReady: false, sc: null, scReady: false, scBound: false };
   M.vol = +(C.music.volume != null ? C.music.volume : 35);
   try { const v = localStorage.getItem('kashhland_ls_vol'); if (v !== null && !EDIT) M.vol = +v; } catch (e) { }
@@ -549,11 +554,15 @@
           M.sc._loaded = cur.src; return M.sc.load(cur.src, { auto_play: true, visual: false });
         }
         M.sc._loaded = cur && cur.src;
-        M.sc.setVolume(M.vol); M.sc.play(); readScSound();
+        M.sc.getCurrentSound((snd) => {
+          if (M.active !== 'sc') return;
+          if (!snd || snd.policy === 'BLOCK' || snd.streamable === false) { console.log('[loadscreen] SoundCloud blocked: ' + (cur && cur.src)); return musicError('sc-blocked'); }
+          M.sc.setVolume(M.vol); M.sc.play(); readScSound();
+        });
       });
       M.sc.bind(E.PLAY, () => {
         if (M.active !== 'sc') { M.sc.pause(); return; }
-        M.playing = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
+        M.playing = true; M.everPlayed = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
         M.sc.setVolume(M.vol); readScSound(); musicUI();
       });
       M.sc.bind(E.PAUSE, () => { if (M.active === 'sc') { M.playing = false; musicUI(); } });
@@ -586,6 +595,7 @@
             if (M.active !== 'yt') { if (e.data === YT.PlayerState.PLAYING) e.target.pauseVideo(); return; }
             M.playing = e.data === YT.PlayerState.PLAYING;
             if (M.playing) {
+              if (!M.mutedFallback) M.everPlayed = true;
               M.errors = 0; M.status = '';
               const s = M.list[M.idx] || {};
               let d = {}; try { d = e.target.getVideoData() || {}; } catch (_) { }
@@ -608,7 +618,7 @@
     console.log('[loadscreen] music error ' + kind + ' ' + (code || '') + ' on ' + ((M.list[M.idx] || {}).src));
     if (M.errors >= M.list.length) {
       let why = 'Songs can’t play here';
-      if (kind === 'sc' || kind === 'sc-api') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud track unavailable';
+      if (kind === 'sc' || kind === 'sc-api' || kind === 'sc-blocked') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud songs blocked on other sites';
       else if (code === 101 || code === 150) why = 'Video owner blocked embedding (error ' + code + ')';
       else if (code === 100) why = 'Video not found / private (error 100)';
       else if (code === 2) why = 'Bad YouTube link (error 2)';
@@ -634,6 +644,7 @@
     // if the browser blocks sound until a click, show the hint
     setTimeout(() => {
       if (token !== M.token || M.playing || M.status) return;
+      if (M.everPlayed) { console.log('[loadscreen] song never started, skipping: ' + t.src); return musicError(t.type === 'sc' ? 'sc-blocked' : 'yt'); }
       M.needClick = true; hint(true);
       if (t.type === 'yt' && M.yt && M.ytReady) { M.mutedFallback = true; M.yt.mute(); M.yt.playVideo(); }
     }, 3000);
@@ -664,6 +675,8 @@
   function unmuteNow() {
     if (!M.needClick) return;
     M.needClick = false; hint(false);
+    const token = M.token;
+    setTimeout(() => { if (token === M.token && !M.playing && !M.status) musicError(M.active === 'sc' ? 'sc-blocked' : 'yt'); }, 6000);
     if (M.active === 'yt' && M.yt && M.ytReady) { M.mutedFallback = false; M.yt.unMute(); M.yt.setVolume(M.vol); M.yt.playVideo(); }
     if (M.active === 'sc' && M.sc && M.scReady) { M.sc.setVolume(M.vol); M.sc.play(); }
   }
