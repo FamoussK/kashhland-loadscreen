@@ -478,7 +478,7 @@
 
   /* ---- music (YouTube + SoundCloud) ---- */
   const M = { list: [], idx: 0, playing: false, title: '', artist: '', art: '', cur: 0, dur: 0, vol: 35, errors: 0, status: '',
-    needClick: false, mutedFallback: false, active: null, token: 0, everPlayed: false,
+    needClick: false, mutedFallback: false, active: null, token: 0,
     yt: null, ytReady: false, sc: null, scReady: false, scBound: false };
   M.vol = +(C.music.volume != null ? C.music.volume : 35);
   try { const v = localStorage.getItem('kashhland_ls_vol'); if (v !== null && !EDIT) M.vol = +v; } catch (e) { }
@@ -554,15 +554,11 @@
           M.sc._loaded = cur.src; return M.sc.load(cur.src, { auto_play: true, visual: false });
         }
         M.sc._loaded = cur && cur.src;
-        M.sc.getCurrentSound((snd) => {
-          if (M.active !== 'sc') return;
-          if (!snd || snd.policy === 'BLOCK' || snd.streamable === false) { console.log('[loadscreen] SoundCloud blocked: ' + (cur && cur.src)); return musicError('sc-blocked'); }
-          M.sc.setVolume(M.vol); M.sc.play(); readScSound();
-        });
+        M.sc.setVolume(M.vol); M.sc.play(); readScSound();
       });
       M.sc.bind(E.PLAY, () => {
         if (M.active !== 'sc') { M.sc.pause(); return; }
-        M.playing = true; M.everPlayed = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
+        M.playing = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
         M.sc.setVolume(M.vol); readScSound(); musicUI();
       });
       M.sc.bind(E.PAUSE, () => { if (M.active === 'sc') { M.playing = false; musicUI(); } });
@@ -595,7 +591,6 @@
             if (M.active !== 'yt') { if (e.data === YT.PlayerState.PLAYING) e.target.pauseVideo(); return; }
             M.playing = e.data === YT.PlayerState.PLAYING;
             if (M.playing) {
-              if (!M.mutedFallback) M.everPlayed = true;
               M.errors = 0; M.status = '';
               const s = M.list[M.idx] || {};
               let d = {}; try { d = e.target.getVideoData() || {}; } catch (_) { }
@@ -618,7 +613,7 @@
     console.log('[loadscreen] music error ' + kind + ' ' + (code || '') + ' on ' + ((M.list[M.idx] || {}).src));
     if (M.errors >= M.list.length) {
       let why = 'Songs can’t play here';
-      if (kind === 'sc' || kind === 'sc-api' || kind === 'sc-blocked') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud songs blocked on other sites';
+      if (kind === 'sc' || kind === 'sc-api') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud track unavailable';
       else if (code === 101 || code === 150) why = 'Video owner blocked embedding (error ' + code + ')';
       else if (code === 100) why = 'Video not found / private (error 100)';
       else if (code === 2) why = 'Bad YouTube link (error 2)';
@@ -644,7 +639,6 @@
     // if the browser blocks sound until a click, show the hint
     setTimeout(() => {
       if (token !== M.token || M.playing || M.status) return;
-      if (M.everPlayed) { console.log('[loadscreen] song never started, skipping: ' + t.src); return musicError(t.type === 'sc' ? 'sc-blocked' : 'yt'); }
       M.needClick = true; hint(true);
       if (t.type === 'yt' && M.yt && M.ytReady) { M.mutedFallback = true; M.yt.mute(); M.yt.playVideo(); }
     }, 3000);
@@ -675,8 +669,6 @@
   function unmuteNow() {
     if (!M.needClick) return;
     M.needClick = false; hint(false);
-    const token = M.token;
-    setTimeout(() => { if (token === M.token && !M.playing && !M.status) musicError(M.active === 'sc' ? 'sc-blocked' : 'yt'); }, 6000);
     if (M.active === 'yt' && M.yt && M.ytReady) { M.mutedFallback = false; M.yt.unMute(); M.yt.setVolume(M.vol); M.yt.playVideo(); }
     if (M.active === 'sc' && M.sc && M.scReady) { M.sc.setVolume(M.vol); M.sc.play(); }
   }
