@@ -252,5 +252,6 @@ body.edit .title-text { animation: none; }
 
 /* name fills in with loading progress */
 .title-fillmode { position: relative; display: inline-block; }
-.title-fillmode .title-fill { position: absolute; inset: 0; clip-path: inset(-20% 100% -20% -5%); }
-.title-fillmode .title-fill span { text-shadow: 0 0 .02em rgba(255,255,255,.25); }
+.title-fillmode .title-outline { position: relative; }
+.title-fillmode .title-fill { position: absolute; inset: -30% -5%; padding: 0 5%; display: flex; align-items: center; justify-content: center;
+  -webkit-mask-image: linear-gradient(to right, #000 -8%, transparent 0%); mask-image: linear-gradient(to right, #000 -8%, transparent 0%); }
