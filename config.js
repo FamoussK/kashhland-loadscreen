@@ -66,11 +66,11 @@ window.CONFIG = {
     "shuffle": false,
     "playlist": [
       "https://soundcloud.com/nba-youngboy/lonely-child",
-      "https://soundcloud.com/octobersveryown/solar-eclipse",
-      "https://soundcloud.com/nba-youngboy/shot-callin",
       "https://soundcloud.com/temsbaby/what-you-need",
-      "https://soundcloud.com/roseroyceofficial/rose-royce-love-dont-live-here",
-      "https://soundcloud.com/tink_g/mindblown"
+      "https://soundcloud.com/tink_g/mindblown",
+      "https://soundcloud.com/ese-mike-2/rose-royce-love-dont-live-here",
+      "https://soundcloud.com/ratchetlo-music/hut-remix-feat-big-boogie",
+      "https://soundcloud.com/daniel-barfield-lilyp/sets/im-not-your-bitch-no-more"
     ]
   },
 
