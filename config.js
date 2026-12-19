@@ -42,10 +42,10 @@ window.CONFIG = {
 
   /* ---------- BACKGROUND VIDEOS (YouTube) ---------- */
   "background": {
-    "videos": [                 // add as many as you want, it cycles through them
-      "https://www.youtube.com/watch?v=hK4BWtIBoW4",
-      "https://www.youtube.com/watch?v=HqVOAQrQUfs",
-      "https://www.youtube.com/watch?v=MPuK06zUIhc&t=65"
+    "videos": [                 // add as many as you want; "title" and "artist" show on the music player
+      { "url": "https://www.youtube.com/watch?v=hK4BWtIBoW4", "title": "Face Card", "artist": "Skilla Baby ft. Chris Brown & Bryson Tiller" },
+      { "url": "https://www.youtube.com/watch?v=HqVOAQrQUfs", "title": "Shot Callin", "artist": "NBA YoungBoy" },
+      { "url": "https://www.youtube.com/watch?v=MPuK06zUIhc&t=65", "title": "FDO", "artist": "Pooh Shiesty" }
     ],
     "switchEvery": 0,           // seconds per video, 0 = play each video all the way through
     "shuffle": false,           // random order
@@ -53,7 +53,7 @@ window.CONFIG = {
     "overlay": 0.35,            // 0 = no darkening, 1 = black
     "blur": 0,                  // px
     "fallbackImage": "",        // e.g. "img/background.jpg" if the video can't load
-    "useVideoAudio": true      // true = hear the video's own sound (turns music off)
+    "useVideoAudio": true       // true = the music videos ARE the music (player controls the video)
   },
 
   /* ---------- FLOATING PARTICLES ---------- */
