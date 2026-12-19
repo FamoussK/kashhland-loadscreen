@@ -53,7 +53,7 @@ window.CONFIG = {
     "overlay": 0.35,            // 0 = no darkening, 1 = black
     "blur": 0,                  // px
     "fallbackImage": "",        // e.g. "img/background.jpg" if the video can't load
-    "useVideoAudio": false      // true = hear the video's own sound (turns music off)
+    "useVideoAudio": true      // true = hear the video's own sound (turns music off)
   },
 
   /* ---------- FLOATING PARTICLES ---------- */
@@ -61,7 +61,7 @@ window.CONFIG = {
 
   /* ---------- MUSIC (SoundCloud or YouTube links) ---------- */
   "music": {
-    "enabled": true,
+    "enabled": false,
     "volume": 35,
     "shuffle": false,
     "playlist": [
