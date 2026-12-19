@@ -397,11 +397,14 @@
     const def = Math.max(0, Math.floor(+B.start || 0));
     const list = raw
       .map((v) => (typeof v === 'string' ? { url: v } : v || {}))
-      .map((v) => ({ id: ytId(v.url || v.id), start: v.start != null ? +v.start : parseStart(v.url, def) }))
+      .map((v) => ({ id: ytId(v.url || v.id), start: v.start != null ? +v.start : parseStart(v.url, def), title: v.title || '', artist: v.artist || '' }))
       .filter((v) => v.id);
     if (B.shuffle) for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
     return list;
   }
+  const videoMode = () => !!(C.background && C.background.useVideoAudio);
+  function noCaptions(p) { try { p.unloadModule('captions'); p.unloadModule('cc'); } catch (e) { } }
+  function cleanTitle(t) { return String(t || '').replace(/\s*[\[(](official|music|lyric|audio|video|hd|4k)[^\])]*[\])]/ig, '').trim(); }
   bgList.raw = () => {
     const B = C.background || {};
     const raw = Array.isArray(B.videos) && B.videos.length ? B.videos : (B.youtube ? [B.youtube] : []);
@@ -415,9 +418,10 @@
   function bgSchedule() {
     clearTimeout(bgState.timer);
     const every = +C.background.switchEvery || 0;
-    if (every > 0 && bgState.list.length > 1) bgState.timer = setTimeout(bgNext, every * 1000);
+    if (every > 0 && bgState.list.length > 1 && !videoMode()) bgState.timer = setTimeout(bgNext, every * 1000);
   }
-  function bgNext() {
+  function bgNext(dir) {
+    dir = dir === -1 ? -1 : 1;
     if (!bgState.player || !bgState.ready || !bgState.list.length) return;
     const host = $('#bg-video');
     const token = ++bgState.token;
@@ -428,8 +432,9 @@
     host.classList.remove('ready'); // fade out, swap, fade back in
     setTimeout(() => {
       if (token !== bgState.token) return;
-      bgState.idx = (bgState.idx + 1) % bgState.list.length;
+      bgState.idx = (bgState.idx + dir + bgState.list.length) % bgState.list.length;
       bgState.playing = false;
+      if (videoMode()) { const nv = bgState.list[bgState.idx]; M.title = nv.title || ''; M.artist = nv.artist || ''; M.cur = 0; M.dur = 0; M.playing = false; musicUI(); }
       const v = bgState.list[bgState.idx];
       bgState.player.loadVideoById({ videoId: v.id, startSeconds: v.start });
     }, 900);
@@ -445,17 +450,38 @@
     if (!bgState.list.length) return bgFail();
     const withAudio = !!C.background.useVideoAudio;
     const first = bgState.list[0];
-    const params = { autoplay: 1, mute: withAudio ? 0 : 1, controls: 0, start: first.start };
+    const params = { autoplay: 1, mute: withAudio ? 0 : 1, controls: 0, start: first.start, cc_load_policy: 0 };
     const f = makeIframe(host, first.id, params);
     withYT(() => {
       bgState.player = new YT.Player(f, {
         events: {
           onReady: (e) => {
             bgState.ready = true;
+            noCaptions(e.target);
             if (withAudio) { e.target.unMute(); e.target.setVolume(M.vol); } else e.target.mute();
             e.target.playVideo();
+            if (withAudio) {
+              // if the game blocks sound until a click: play muted and show the hint
+              setTimeout(() => {
+                let st = -1; try { st = e.target.getPlayerState(); } catch (_) { }
+                if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+                  M.needClick = true; M.mutedFallback = true; hint(true); e.target.mute(); e.target.playVideo();
+                }
+              }, 3000);
+            }
           },
           onStateChange: (e) => {
+            if (videoMode()) {
+              M.playing = e.data === YT.PlayerState.PLAYING;
+              if (M.playing) {
+                noCaptions(e.target);
+                const v = bgState.list[bgState.idx] || {};
+                let d = {}; try { d = e.target.getVideoData() || {}; } catch (_) { }
+                M.title = v.title || cleanTitle(d.title) || 'Unknown song';
+                M.artist = v.artist || (d.author || '').replace(/\s*-\s*Topic$/, '').replace(/VEVO$/i, '');
+              }
+              musicUI();
+            }
             if (e.data === YT.PlayerState.PLAYING && !bgState.playing) {
               bgState.playing = true; bgState.errors = 0;
               if (!withAudio) e.target.mute();
@@ -463,13 +489,13 @@
               setTimeout(() => { if (token === bgState.token) { host.classList.add('ready'); $('#bg-img').classList.remove('show'); } }, 700); // hides YouTube's title flash
               bgSchedule();
             }
-            if (e.data === YT.PlayerState.ENDED) bgNext();
+            if (e.data === YT.PlayerState.ENDED) bgNext(1);
           },
           onError: (e) => {
             console.log('[loadscreen] background video error ' + (e && e.data) + ' on ' + (bgState.list[bgState.idx] || {}).id);
             bgState.errors++;
             if (bgState.errors >= bgState.list.length) return bgFail();
-            bgState.ready = true; bgNext(); // skip videos that can't be embedded
+            bgState.ready = true; bgNext(1); // skip videos that can't be embedded
           }
         }
       });
@@ -478,7 +504,7 @@
 
   /* ---- music (YouTube + SoundCloud) ---- */
   const M = { list: [], idx: 0, playing: false, title: '', artist: '', art: '', cur: 0, dur: 0, vol: 35, errors: 0, status: '',
-    needClick: false, mutedFallback: false, active: null, token: 0,
+    needClick: false, mutedFallback: false, active: null, token: 0, everPlayed: false,
     yt: null, ytReady: false, sc: null, scReady: false, scBound: false };
   M.vol = +(C.music.volume != null ? C.music.volume : 35);
   try { const v = localStorage.getItem('kashhland_ls_vol'); if (v !== null && !EDIT) M.vol = +v; } catch (e) { }
@@ -554,11 +580,15 @@
           M.sc._loaded = cur.src; return M.sc.load(cur.src, { auto_play: true, visual: false });
         }
         M.sc._loaded = cur && cur.src;
-        M.sc.setVolume(M.vol); M.sc.play(); readScSound();
+        M.sc.getCurrentSound((snd) => {
+          if (M.active !== 'sc') return;
+          if (!snd || snd.policy === 'BLOCK' || snd.streamable === false) { console.log('[loadscreen] SoundCloud blocked: ' + (cur && cur.src)); return musicError('sc-blocked'); }
+          M.sc.setVolume(M.vol); M.sc.play(); readScSound();
+        });
       });
       M.sc.bind(E.PLAY, () => {
         if (M.active !== 'sc') { M.sc.pause(); return; }
-        M.playing = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
+        M.playing = true; M.everPlayed = true; M.errors = 0; M.status = ''; M.needClick = false; hint(false);
         M.sc.setVolume(M.vol); readScSound(); musicUI();
       });
       M.sc.bind(E.PAUSE, () => { if (M.active === 'sc') { M.playing = false; musicUI(); } });
@@ -591,6 +621,7 @@
             if (M.active !== 'yt') { if (e.data === YT.PlayerState.PLAYING) e.target.pauseVideo(); return; }
             M.playing = e.data === YT.PlayerState.PLAYING;
             if (M.playing) {
+              if (!M.mutedFallback) M.everPlayed = true;
               M.errors = 0; M.status = '';
               const s = M.list[M.idx] || {};
               let d = {}; try { d = e.target.getVideoData() || {}; } catch (_) { }
@@ -613,7 +644,7 @@
     console.log('[loadscreen] music error ' + kind + ' ' + (code || '') + ' on ' + ((M.list[M.idx] || {}).src));
     if (M.errors >= M.list.length) {
       let why = 'Songs can’t play here';
-      if (kind === 'sc' || kind === 'sc-api') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud track unavailable';
+      if (kind === 'sc' || kind === 'sc-api' || kind === 'sc-blocked') why = kind === 'sc-api' ? 'Could not reach SoundCloud' : 'SoundCloud songs blocked on other sites';
       else if (code === 101 || code === 150) why = 'Video owner blocked embedding (error ' + code + ')';
       else if (code === 100) why = 'Video not found / private (error 100)';
       else if (code === 2) why = 'Bad YouTube link (error 2)';
@@ -639,6 +670,7 @@
     // if the browser blocks sound until a click, show the hint
     setTimeout(() => {
       if (token !== M.token || M.playing || M.status) return;
+      if (M.everPlayed) { console.log('[loadscreen] song never started, skipping: ' + t.src); return musicError(t.type === 'sc' ? 'sc-blocked' : 'yt'); }
       M.needClick = true; hint(true);
       if (t.type === 'yt' && M.yt && M.ytReady) { M.mutedFallback = true; M.yt.mute(); M.yt.playVideo(); }
     }, 3000);
@@ -651,29 +683,40 @@
       mutedFallback: false, active: null, idx: 0, title: '', artist: '', art: '', cur: 0, dur: 0 });
     M.token++; hint(false);
     M.list = playlist();
-    if (!C.music.enabled || C.background.useVideoAudio) return musicFail(C.background.useVideoAudio ? 'Playing video audio' : 'Music off');
+    if (videoMode()) { M.active = 'bg'; M.status = ''; const v = bgState.list[bgState.idx] || {}; M.title = v.title || ''; M.artist = v.artist || ''; musicUI(); return; }
+    if (!C.music.enabled) return musicFail('Music off');
     if (!M.list.length) return musicFail(EDIT ? 'Add YouTube or SoundCloud links in the Music section' : 'No songs added');
     musicLoad(0);
   }
-  const musicNext = () => musicLoad(M.idx + 1);
+  function musicNext() { if (M.active === 'bg') return bgNext(1); musicLoad(M.idx + 1); }
   function musicSeek(sec) {
+    if (M.active === 'bg' && bgState.player && bgState.ready) bgState.player.seekTo(sec, true);
     if (M.active === 'yt' && M.yt && M.ytReady) M.yt.seekTo(sec, true);
     if (M.active === 'sc' && M.sc && M.scReady) M.sc.seekTo(sec * 1000);
   }
-  const musicPrev = () => (M.cur > 4 ? musicSeek(0) : musicLoad(M.idx - 1));
+  const musicPrev = () => (M.cur > 4 ? musicSeek(0) : M.active === 'bg' ? bgNext(-1) : musicLoad(M.idx - 1));
   function musicSetVol(v) {
     M.vol = v;
     if (M.yt && M.ytReady && !M.mutedFallback) { M.yt.unMute(); M.yt.setVolume(v); }
     if (M.sc && M.scReady) M.sc.setVolume(v);
+    if (M.active === 'bg' && bgState.player && bgState.ready && !M.mutedFallback) { bgState.player.unMute(); bgState.player.setVolume(v); }
   }
   function unmuteNow() {
     if (!M.needClick) return;
     M.needClick = false; hint(false);
+    if (M.active === 'bg') {
+      M.mutedFallback = false;
+      if (bgState.player && bgState.ready) { bgState.player.unMute(); bgState.player.setVolume(M.vol); bgState.player.playVideo(); }
+      return;
+    }
+    const token = M.token;
+    setTimeout(() => { if (token === M.token && !M.playing && !M.status) musicError(M.active === 'sc' ? 'sc-blocked' : 'yt'); }, 6000);
     if (M.active === 'yt' && M.yt && M.ytReady) { M.mutedFallback = false; M.yt.unMute(); M.yt.setVolume(M.vol); M.yt.playVideo(); }
     if (M.active === 'sc' && M.sc && M.scReady) { M.sc.setVolume(M.vol); M.sc.play(); }
   }
   function musicToggle() {
     if (M.needClick) return unmuteNow();
+    if (M.active === 'bg' && bgState.player && bgState.ready) return M.playing ? bgState.player.pauseVideo() : bgState.player.playVideo();
     if (M.active === 'yt' && M.yt && M.ytReady) M.playing ? M.yt.pauseVideo() : M.yt.playVideo();
     if (M.active === 'sc' && M.sc && M.scReady) M.playing ? M.sc.pause() : M.sc.play();
   }
@@ -681,7 +724,8 @@
 
   function musicUI() {
     const card = $('.music', stage); if (!card) return;
-    const s = M.list[M.idx];
+    const bv = M.active === 'bg' ? bgState.list[bgState.idx] : null;
+    const s = bv ? { type: 'yt', src: bv.id } : M.list[M.idx];
     const thumb = $('.mp-thumb', card);
     const src = !s ? '' : s.type === 'yt' ? `https://i.ytimg.com/vi/${s.src}/mqdefault.jpg` : M.art;
     const img = src ? `url("${src}")` : '';
@@ -695,6 +739,9 @@
     const vol = $('.mp-vol', card); if (document.activeElement !== vol) vol.value = M.vol;
   }
   setInterval(() => {
+    if (M.active === 'bg' && bgState.player && bgState.ready && bgState.player.getCurrentTime) {
+      try { M.cur = bgState.player.getCurrentTime() || 0; M.dur = bgState.player.getDuration() || 0; } catch (e) { }
+    }
     if (M.active === 'yt' && M.yt && M.ytReady && M.yt.getCurrentTime) {
       try { M.cur = M.yt.getCurrentTime() || 0; M.dur = M.yt.getDuration() || 0; } catch (e) { }
     }
@@ -908,7 +955,11 @@
     else if (t.hasAttribute('data-lines')) v = t.value.split('\n').map((s) => s.trim()).filter(Boolean);
     else if (t.hasAttribute('data-num')) v = +t.value;
     else v = t.value;
-    if (path === 'background.videos') C.background.youtube = ''; // the list replaces the old single link
+    if (path === 'background.videos') {
+      C.background.youtube = ''; // the list replaces the old single link
+      const oldV = (C.background.videos || []).filter((x) => x && typeof x === 'object');
+      v = v.map((u) => oldV.find((o) => String(o.url || o.id).trim() === u) || u);
+    }
     if (path === 'music.playlist') {
       // keep custom titles for links that are still in the list
       const old = (C.music.playlist || []).filter((x) => typeof x === 'object');
