@@ -26,7 +26,10 @@
   <div id="unmute-hint" class="hidden">Click anywhere to turn the music on</div>
   <div id="toast"></div>
 
-  <script src="config.js"></script>
-  <script src="script.js"></script>
+  <script>
+    // always load the newest config/script (stops the game from using an old cached copy)
+    var v = Date.now();
+    document.write('<script src="config.js?v=' + v + '"><\/script><script src="script.js?v=' + v + '"><\/script>');
+  </script>
 </body>
 </html>
