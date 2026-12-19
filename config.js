@@ -68,9 +68,7 @@ window.CONFIG = {
       "https://soundcloud.com/nba-youngboy/lonely-child",
       "https://soundcloud.com/temsbaby/what-you-need",
       "https://soundcloud.com/tink_g/mindblown",
-      "https://soundcloud.com/ese-mike-2/rose-royce-love-dont-live-here",
-      "https://soundcloud.com/ratchetlo-music/hut-remix-feat-big-boogie",
-      "https://soundcloud.com/daniel-barfield-lilyp/sets/im-not-your-bitch-no-more"
+      "https://soundcloud.com/ese-mike-2/rose-royce-love-dont-live-here"
     ]
   },
 
@@ -81,18 +79,17 @@ window.CONFIG = {
   },
 
   "links": [
-    { "label": "Discord", "icon": "discord", "url": "https://discord.gg/yourinvite" },
-    { "label": "Store",   "icon": "store",   "url": "https://yourstore.tebex.io" },
+    { "label": "Discord", "icon": "discord", "url": "https://discord.gg/VBxQqnzece" },
+    { "label": "Store",   "icon": "store",   "url": "https://kashhlandrp.com/" },
     { "label": "Rules",   "icon": "rules",   "url": "https://discord.gg/yourinvite" }
   ],
 
   "team": {
-    "title": "Ownership Team",
-    "badge": "Owners",
+    "title": "Directors Team",
+    "badge": "Staff",
     "members": [
-      { "name": "Owner 1", "role": "Owner", "avatar": "" },
-      { "name": "Owner 2", "role": "Owner", "avatar": "" },
-      { "name": "Owner 3", "role": "Owner", "avatar": "" }
+      { "name": "Kashh", "role": "Owner", "avatar": "" },
+      { "name": "Brior", "role": "Director", "avatar": "" }
     ]
   },
 
