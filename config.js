@@ -43,12 +43,17 @@ window.CONFIG = {
   /* ---------- BACKGROUND VIDEOS (YouTube) ---------- */
   "background": {
     "videos": [                 // add as many as you want; "title" and "artist" show on the music player
-      { "url": "https://www.youtube.com/watch?v=hK4BWtIBoW4", "title": "Face Card", "artist": "Skilla Baby ft. Chris Brown & Bryson Tiller" },
+      { "url": "https://www.youtube.com/watch?v=0aRYZtPApxE", "title": "Spend It", "artist": "Babyface Ray ft. Blxst & Nija" },
       { "url": "https://www.youtube.com/watch?v=HqVOAQrQUfs", "title": "Shot Callin", "artist": "NBA YoungBoy" },
-      { "url": "https://www.youtube.com/watch?v=MPuK06zUIhc&t=65", "title": "FDO", "artist": "Pooh Shiesty" }
+      { "url": "https://www.youtube.com/watch?v=A__GXZsG3hk", "title": "What You Need", "artist": "Tems" },
+      { "url": "https://www.youtube.com/watch?v=qGi09etPHMg", "title": "Mindblown", "artist": "Tink" },
+      { "url": "https://www.youtube.com/watch?v=H0bEiNEQ-q4", "title": "Love Don't Live Here Anymore", "artist": "Rose Royce" },
+      { "url": "https://www.youtube.com/watch?v=HVjJHsdi2eY", "title": "HUT (Remix)", "artist": "Ratchet Lo ft. Big Boogie" },
+      { "url": "https://www.youtube.com/watch?v=gUbSPdTfYsw", "title": "Not Yours", "artist": "Lady Binladen" },
+      { "url": "https://www.youtube.com/watch?v=38w2KXsPMRY", "title": "Lonely Child", "artist": "YoungBoy Never Broke Again" }
     ],
     "switchEvery": 0,           // seconds per video, 0 = play each video all the way through
-    "shuffle": false,           // random order
+    "shuffle": true,            // random order every time someone loads in
     "start": 0,                 // default start second for videos without &t=
     "overlay": 0.35,            // 0 = no darkening, 1 = black
     "blur": 0,                  // px
