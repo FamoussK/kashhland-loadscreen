@@ -379,7 +379,7 @@
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
     f.setAttribute('frameborder', '0');
-    f.src = 'https://www.youtube.com/embed/' + id + '?' + q.toString();
+    f.src = (C.background && C.background.privacyMode === false ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com') + '/embed/' + id + '?' + q.toString();
     host.appendChild(f);
     return f;
   }
